@@ -56,6 +56,12 @@ The worker needs Linux x86-64, Bubblewrap with user namespaces, prlimit and the 
 - Project instructions, Markdown skills, prompt templates, and configured MCP servers over stdio or HTTP. HTTP MCP uses the host’s curl and supports configured headers, session IDs, JSON and SSE replies. Direct tools are offered at startup. Deferred tools are offered after `tool_search` and restored on session resume. Project-local resources follow the Pi trust store or an explicit `-a` for the current run.
 - The Rust library exposes the agent loop used by the CLI. RPC includes streaming, abort, steering and follow-up queues, retry controls, model and thinking-level cycling, session queries and streamed Bash commands.
 
+### Starting fresh
+
+Use `/clear` to open a new session without the current conversation. Use `/carry` to bring the complete last turn into a fresh session, including the request, tool calls, results and reply. The selected model reviews earlier messages in the active branch, including history before compaction, using the last request as its focus. Only the review and the last turn carry over. Add a focus such as `/carry remaining tasks` to guide the summary. The new session displays the carried context and waits for your next prompt. Cancelling or failing to summarize leaves the current session active.
+
+Both commands keep saved sessions available through `/resume`. With `--no-session`, the old conversation is discarded when the switch succeeds.
+
 ### Token counters and rolling compaction
 
 The terminal footer shows cumulative uncached input (↑), output (↓), cache reads (R) and cache writes (W). `ctx` is the current request's measured token count, including cached input. `CH` is that request's cache-hit percentage. Some providers report usage while generating, including during tool calls and summary passes. Providers that supply usage at completion update the counters then. A question mark means the current context size has yet to be measured.

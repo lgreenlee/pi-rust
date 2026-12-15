@@ -204,6 +204,10 @@ fn summarize(
                 thinking,
                 &ctl.cancel,
                 &mut |event| {
+                    let delta = &event["assistantMessageEvent"];
+                    if delta["type"] == "text_delta" {
+                        notify(json!({"type":"summary_delta","delta":delta["delta"]}));
+                    }
                     let usage = &event["usage"];
                     if usage.is_object() && *usage != current {
                         current = usage.clone();
@@ -249,6 +253,68 @@ enum Trigger {
 }
 
 impl Agent {
+    fn retain_conversation(history: &mut Vec<ContextEntry<'_>>) {
+        history.retain(|(_, m)| {
+            matches!(
+                m["role"].as_str(),
+                Some("user" | "assistant" | "toolResult")
+            ) || (m["role"] == "bashExecution" && m["excludeFromContext"] != true)
+        });
+    }
+
+    /// Review earlier messages while preserving the latest exchange verbatim.
+    pub fn carry_entries(
+        &mut self,
+        focus: &str,
+        ctl: &Control,
+        notify: &mut dyn FnMut(Value),
+    ) -> Result<Vec<Value>> {
+        let mut history = self.session.full_history();
+        Self::retain_conversation(&mut history);
+        let start = history
+            .iter()
+            .rposition(|(e, m)| e["type"] == "message" && m["role"] == "user")
+            .unwrap_or(history.len());
+        let turn = history.split_off(start);
+        let mut entries = Vec::new();
+        if !history.is_empty() {
+            self.model.refresh_context_window(&ctl.cancel);
+            let task = turn
+                .first()
+                .map(|(_, m)| wire::content(m))
+                .unwrap_or_default();
+            let focus = [task.as_str(), focus]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n");
+            let lines = history.iter().map(|(_, message)| transcript_line(message));
+            notify(
+                json!({"type":"compaction_start","reason":"carry","contextWindow":self.model.context}),
+            );
+            let result = summarize(
+                &self.model,
+                &self.thinking,
+                lines,
+                String::new(),
+                &focus,
+                ctl,
+                notify,
+            );
+            notify(json!({"type":"compaction_end","aborted":ctl.cancel.aborted()}));
+            let (summary, _) = result?;
+            if ctl.cancel.aborted() {
+                return Err("aborted".into());
+            }
+            entries.push(json!({"type":"branch_summary","summary":summary}));
+        }
+        entries.extend(
+            turn.into_iter()
+                .map(|(_, message)| json!({"type":"message","carried":true,"message":message})),
+        );
+        Ok(entries)
+    }
+
     pub fn compact(
         &mut self,
         manual: bool,
@@ -302,7 +368,8 @@ impl Agent {
             if matches!(
                 e["type"].as_str(),
                 Some("compaction" | "context_edit" | "branch_summary")
-            ) || m["role"] == "system"
+            ) || e["carried"] == true
+                || m["role"] == "system"
             {
                 break;
             }
@@ -350,12 +417,7 @@ impl Agent {
         }
         let (checkpoint, mut history) = self.session.context_entries();
         let previous = checkpoint.and_then(|e| e["summary"].as_str()).unwrap_or("");
-        history.retain(|(_, m)| {
-            matches!(
-                m["role"].as_str(),
-                Some("user" | "assistant" | "toolResult")
-            ) || (m["role"] == "bashExecution" && m["excludeFromContext"] != true)
-        });
+        Self::retain_conversation(&mut history);
         let static_size = estimate(
             json!({"messages":[{"role":"system","content":system}],"tools":tools})
                 .to_string()
@@ -444,7 +506,11 @@ impl Agent {
                 previous.to_owned(),
                 instructions,
                 ctl,
-                notify,
+                &mut |event| {
+                    if event["type"] != "summary_delta" {
+                        notify(event);
+                    }
+                },
             )?;
             if ctl.cancel.aborted() {
                 return Err("aborted".into());

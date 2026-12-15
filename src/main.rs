@@ -378,6 +378,15 @@ pub(crate) fn input(agent: &Agent, words: &[String]) -> Result<Vec<Value>> {
     Ok(body)
 }
 fn session_change(agent: &mut Agent, dir: &Path, cmd: &Value) -> Result<Value> {
+    switch_session(agent, dir, cmd, vec![])
+}
+
+fn switch_session(
+    agent: &mut Agent,
+    dir: &Path,
+    cmd: &Value,
+    entries: Vec<Value>,
+) -> Result<Value> {
     let kind = cmd["type"].as_str().ok_or("missing session operation")?;
     let reason = match kind {
         "new_session" => "new",
@@ -416,7 +425,9 @@ fn session_change(agent: &mut Agent, dir: &Path, cmd: &Value) -> Result<Value> {
     }
     let mut result = json!({"cancelled":false});
     let next = match kind {
-        "new_session" => fresh(dir, &agent.cwd, agent.session.path.is_some())?,
+        "new_session" => {
+            Session::create_with_entries(&agent.cwd, dir, agent.session.path.is_some(), entries)?
+        }
         "switch_session" => Session::open(&agent.cwd, path)?,
         "fork" => {
             let (s, selected) =
@@ -771,6 +782,23 @@ fn interactive(
                     agent.model=m;
                 }
                 "/session" => say!("{}",serde_json::to_string_pretty(&agent.session.stats(agent.model.context))?),
+                "/clear" | "/carry" => {
+                    let entries = if cmd == "/carry" {
+                        editor.carry(&mut agent, arg)?
+                    } else {
+                        vec![]
+                    };
+                    let empty = entries.is_empty();
+                    let changed = editor.extension_task(|| {
+                        switch_session(&mut agent, dir, &json!({"type":"new_session"}), entries)
+                    })?;
+                    if changed["cancelled"] != true {
+                        editor.view.restore(&agent);
+                        if empty {
+                            say!("Context cleared.");
+                        }
+                    }
+                }
                 "/new" | "/clone" | "/resume" | "/fork" => {
                     let action = match cmd {
                         "/new" => json!({"type":"new_session"}),

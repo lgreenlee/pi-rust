@@ -40,6 +40,11 @@ const BUILTINS: &[(&str, &str)] = &[
     ("login", "Configure local provider authentication"),
     ("logout", "Remove provider authentication"),
     ("new", "Start a new session"),
+    (
+        "carry",
+        "Carry the last turn and relevant earlier context into a new session",
+    ),
+    ("clear", "Clear context and start an empty session"),
     ("compact", "Compact the session context"),
     ("resume", "Resume another session"),
     ("reload", "Reload project resources"),
@@ -1340,12 +1345,16 @@ impl Editor {
         self.stream_task(|ctl, notify| agent.compact(true, focus, ctl, notify).map(|_| ()))
     }
 
-    fn stream_task(
+    pub fn carry(&mut self, agent: &mut Agent, focus: &str) -> Result<Vec<Value>> {
+        self.stream_task(|ctl, notify| agent.carry_entries(focus, ctl, notify))
+    }
+
+    fn stream_task<T: Send>(
         &mut self,
-        run: impl FnOnce(&Control, &mut dyn FnMut(Value)) -> Result<()> + Send,
-    ) -> Result<()> {
+        run: impl FnOnce(&Control, &mut dyn FnMut(Value)) -> Result<T> + Send,
+    ) -> Result<T> {
         let ctl = Control::default();
-        std::thread::scope(|scope| -> Result<()> {
+        std::thread::scope(|scope| -> Result<T> {
             let ctl_ref = &ctl;
             let (tx, rx) = mpsc::sync_channel(128);
             let worker = scope.spawn(move || {

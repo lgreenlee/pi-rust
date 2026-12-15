@@ -58,6 +58,10 @@ class Model(BaseHTTPRequestHandler):
             message = {'tool_calls':[{'type':'function','id':'call-read',
                        'function':{'name':'read','arguments':'{"path":"example.txt"}'}}]}
         finish = 'stop' if results else 'tool_calls'
+        if hasattr(self.server, 'handoff'):
+            self.server.handoff.append(req)
+            reply,finish=self.server.replies.pop(0)
+            message={'content':reply}
         if req.get('stream') and self.server.gates:
             self.server.stream_options.append(req.get('stream_options', {}))
             return self.paced_stream(message, finish, bool(results))
@@ -206,6 +210,8 @@ def test(binary, engine, captures, reference, overlay):
             send('Down','C-s')
             expect('64k (auto)')
             assert json.loads((agent/'settings.json').read_text())['defaultModel']=='model-two'
+            enter('!printf earlier-marker')
+            expect('earlier-marker')
             tm('send-keys','-l','Read @exa')
             send('Tab')
             expect('Read @example.txt')
@@ -334,16 +340,66 @@ export default function(pi) {
                     expect('Search: "desk"')
                     print('PASS unmodified upstream overlay-test.ts with Unicode, styled text, input, and dismiss')
 
-            send('C-d')
-            deadline=time.monotonic()+5
-            while time.monotonic()<deadline and subprocess.run(tmux+['has-session'],env=env,capture_output=True).returncode==0:
-                time.sleep(.03)
-            launch('--continue')
+            def restart():
+                send('C-d')
+                deadline=time.monotonic()+5
+                while time.monotonic()<deadline and subprocess.run(tmux+['has-session'],env=env,capture_output=True).returncode==0:
+                    time.sleep(.03)
+                launch('--continue')
+            restart()
             expect('contains eleven lines.')
             assert 'read example.txt' in screen()
             restored = expect('↑2108 ↓27 R8192').splitlines()
             assert any('↑2108 ↓27 R8192' in row and 'ctx 5217' in row and 'model-two' in row
                        for row in restored), restored
+            server.gates={}
+            server.handoff=[]
+            server.replies=[('unfinished','length'),('handoff checkpoint','stop'),
+                            ('continued successfully','stop'),('clean response','stop')]
+            originals={f:f.read_bytes() for f in agent.rglob('*.jsonl')}
+            assert originals
+            enter('/carry')
+            expect('local model did not finish the summary')
+            assert 'contains eleven lines.' in screen()
+            enter('/carry open tasks')
+            frame=expect('Carried context')
+            assert 'handoff checkpoint' in frame
+            assert 'contains eleven lines.' in frame
+            assert all(f.read_bytes()==data for f,data in originals.items())
+            new=set(agent.rglob('*.jsonl'))-originals.keys()
+            assert len(new)==1,new
+            entries=[json.loads(row) for row in new.pop().read_text().splitlines()]
+            assert [e['type'] for e in entries]==['session','branch_summary']+['message']*4
+            prior=[json.loads(row) for data in originals.values() for row in data.splitlines()]
+            turn=[e['message'] for e in prior if e.get('message',{}).get('role') in ('user','assistant','toolResult')]
+            assert [e['message'] for e in entries[2:]]==turn
+            assert entries[1]['summary']=='handoff checkpoint'
+            restart()
+            frame=expect('handoff checkpoint')
+            assert 'contains eleven lines.' in frame and 'ctx 5217' not in frame
+            enter('next question')
+            expect('continued successfully')
+            enter('/clear')
+            frame=expect('Context cleared.')
+            assert 'handoff checkpoint' not in frame
+            enter('clean question')
+            expect('clean response')
+            failed,summary,continued,clean=server.handoff
+            assert all(req['stream'] for req in server.handoff)
+            transcript=json.dumps(summary['messages'])
+            assert all(word in transcript for word in ('open tasks','earlier-marker','example.txt'))
+            assert 'live-shell-output' not in transcript
+            def inputs(req):
+                return [m['content'][0]['text'] for m in req['messages'] if m['role']!='system']
+            messages=continued['messages'][1:]
+            assert [m['role'] for m in messages]==['user','user','assistant','tool','assistant','user']
+            assert messages[0]['content'][0]['text']=='handoff checkpoint'
+            assert messages[2]['tool_calls'][0]['id']==messages[3]['tool_call_id']
+            assert 'line 11' in messages[3]['content'] and 'eleven lines' in messages[4]['content']
+            assert 'earlier-marker' not in json.dumps(messages)
+            assert messages[-1]['content'][0]['text']=='next question'
+            assert inputs(clean)==['clean question']
+            print('PASS carry failure recovery, full turn with task-focused review, saved history and clear')
             print('PASS live prefill, reasoning, tool continuation, usage-only update and restored final counters')
             print('PASS rendered startup, command menu, remapping, multiline editor, model defaults, tool display, shell cancellation, resize, and resume' +
                   (', TypeScript dialog, custom component, and overlay' if engine else ''))

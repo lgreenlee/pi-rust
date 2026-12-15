@@ -1233,6 +1233,10 @@ impl View {
         for e in a.session.active() {
             if e["type"] == "message" {
                 self.message(&e["message"], true);
+            } else if e["type"] == "branch_summary" {
+                if let Some(summary) = e["summary"].as_str() {
+                    self.notice(format!("Carried context\n{summary}"));
+                }
             }
         }
         self.refresh(a);
@@ -1376,6 +1380,9 @@ impl View {
                 }
                 self.message(message, false);
             }
+            Some("summary_delta") => {
+                self.stream += &safe(e["delta"].as_str().unwrap_or(""));
+            }
             Some("compaction_start") => {
                 self.usage.checkpoint = Some(CheckpointUsage::default());
                 self.status = "Compacting…".into();
@@ -1386,10 +1393,12 @@ impl View {
                     request: Usage::read(&e["requestUsage"]),
                 });
                 if let Some(pass) = e["pass"].as_u64() {
+                    self.stream.clear();
                     self.status = format!("Compacting… pass {pass}");
                 }
             }
             Some("compaction_end") => {
+                self.stream.clear();
                 self.usage.finish_checkpoint(&e["result"]);
                 self.status = "Working…".into();
             }

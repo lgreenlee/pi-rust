@@ -226,7 +226,19 @@ impl Session {
         Ok(next)
     }
     pub fn create(cwd: &Path, dir: &Path, persistent: bool) -> Result<Self> {
+        Self::create_with_entries(cwd, dir, persistent, vec![])
+    }
+
+    pub fn create_with_entries(
+        cwd: &Path,
+        dir: &Path,
+        persistent: bool,
+        entries: Vec<Value>,
+    ) -> Result<Self> {
         let mut session = Self::open(cwd, None)?;
+        for entry in entries {
+            session.record(entry)?;
+        }
         if persistent {
             session.persist(dir)?;
         }
@@ -335,8 +347,18 @@ impl Session {
     }
     /// The same edited, branch-local messages used for both inference and summarization.
     pub(crate) fn context_entries(&self) -> (Option<&Value>, Vec<ContextEntry<'_>>) {
+        self.edited_entries(true)
+    }
+
+    pub(crate) fn full_history(&self) -> Vec<ContextEntry<'_>> {
+        self.edited_entries(false).1
+    }
+
+    fn edited_entries(&self, use_checkpoint: bool) -> (Option<&Value>, Vec<ContextEntry<'_>>) {
         let entries = self.active();
-        let checkpoint = entries.iter().rposition(|e| e["type"] == "compaction");
+        let checkpoint = entries
+            .iter()
+            .rposition(|e| use_checkpoint && e["type"] == "compaction");
         let mut begin = 0;
         let mut pinned = None;
         if let Some(i) = checkpoint {
@@ -459,7 +481,8 @@ impl Session {
                     if message["role"] == "bashExecution" && message["excludeFromContext"] == true {
                         continue;
                     }
-                    return (message["role"] == "assistant").then_some(message);
+                    return (entry["carried"] != true && message["role"] == "assistant")
+                        .then_some(message);
                 }
                 _ => {}
             }
@@ -493,6 +516,9 @@ impl Session {
             } else {
                 &e["usage"]
             };
+            if e["carried"] == true {
+                continue;
+            }
             for (i, k) in keys.iter().enumerate() {
                 tokens[i] = tokens[i].saturating_add(usage[k].as_u64().unwrap_or(0));
             }
@@ -601,6 +627,14 @@ mod tests {
             .record(json!({"type":"context_edit","targetId":request,"replacement":null}))
             .unwrap();
         assert_eq!(session.messages().len(), 2);
+        // Carry can read pre-checkpoint messages but must respect deletion.
+        let full = session.full_history();
+        assert_eq!(
+            full.iter()
+                .map(|(_, m)| crate::wire::content(m))
+                .collect::<Vec<_>>(),
+            ["old", "later"]
+        );
         session.branch(&branch).unwrap();
         assert_eq!(session.messages()[0]["content"], "original");
     }
