@@ -1,0 +1,43 @@
+#!/usr/bin/python3
+"""Check the entire vendored source tree before Cargo can execute dependency build scripts."""
+import hashlib
+import json
+import tomllib
+from pathlib import Path
+
+
+def digest(path):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f'unexpected file type: {path}')
+    with path.open('rb') as handle:
+        return hashlib.file_digest(handle, 'sha256').hexdigest()
+
+
+root = Path(__file__).resolve().parents[1]
+locked = tomllib.loads((root/'Cargo.lock').read_text())['package']
+packages = {item['name']+'-'+item['version']: item['checksum'] for item in locked if 'source' in item}
+pins = json.loads((root/'scripts/cargo-files.json').read_text())
+vendor = root/'vendor'
+if set(packages) != set(pins) or set(pins) != {path.name for path in vendor.iterdir()}:
+    raise SystemExit('unexpected dependency in the lockfile or vendor directory')
+for name, checksum in pins.items():
+    dep = vendor/name
+    manifest = dep/'.cargo-checksum.json'
+    if dep.is_symlink() or digest(manifest) != checksum:
+        raise SystemExit(f'vendor manifest integrity failed: {name}')
+    record = json.loads(manifest.read_bytes())
+    if record['package'] != packages[name]:
+        raise SystemExit(f'archive identity differs from Cargo.lock: {name}')
+    files = set()
+    for path in dep.rglob('*'):
+        if path.is_symlink():
+            raise SystemExit(f'unexpected symlink: {path}')
+        if path.is_dir() or path == manifest:
+            continue
+        rel = str(path.relative_to(dep))
+        if digest(path) != record['files'].get(rel):
+            raise SystemExit(f'vendored file integrity failed: {name}/{rel}')
+        files.add(rel)
+    if files != set(record['files']):
+        raise SystemExit(f'missing file in {name}')
+print(f'Checked {len(packages)} locked Cargo source trees.')

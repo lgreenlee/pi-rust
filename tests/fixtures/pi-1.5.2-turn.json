@@ -1,0 +1,183 @@
+{
+  "schemasSha256": "b72b0ec532c465c9e8b78520d7cc7ed3664d9a720ea87dc99c78336184f010c0",
+  "lastRequestHistory": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Exercise the deterministic file tool sequence."
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_0",
+          "type": "function",
+          "function": {
+            "name": "write",
+            "arguments": {
+              "path": "example.txt",
+              "content": "red\n"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "Successfully wrote to example.txt",
+      "tool_call_id": "call_0"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "type": "function",
+          "function": {
+            "name": "edit",
+            "arguments": {
+              "path": "example.txt",
+              "edits": [
+                {
+                  "oldText": "red",
+                  "newText": "blue"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "Successfully replaced 1 block(s) in example.txt.",
+      "tool_call_id": "call_1"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_2",
+          "type": "function",
+          "function": {
+            "name": "bash",
+            "arguments": {
+              "command": "printf \"size=\"; wc -c < example.txt"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "size=5\n",
+      "tool_call_id": "call_2"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_3",
+          "type": "function",
+          "function": {
+            "name": "read",
+            "arguments": {
+              "path": "example.txt"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "blue\n",
+      "tool_call_id": "call_3"
+    }
+  ],
+  "eventsWithoutToolProgress": [
+    "session",
+    "agent_start",
+    "turn_start",
+    "message_start",
+    "message_end",
+    "message_start",
+    "message_end",
+    "message_start",
+    "message_update",
+    "message_update",
+    "message_update",
+    "message_end",
+    "tool_execution_start",
+    "tool_execution_end",
+    "message_start",
+    "message_end",
+    "turn_end",
+    "turn_start",
+    "message_start",
+    "message_update",
+    "message_update",
+    "message_update",
+    "message_end",
+    "tool_execution_start",
+    "tool_execution_end",
+    "message_start",
+    "message_end",
+    "turn_end",
+    "turn_start",
+    "message_start",
+    "message_update",
+    "message_update",
+    "message_update",
+    "message_end",
+    "tool_execution_start",
+    "tool_execution_end",
+    "message_start",
+    "message_end",
+    "turn_end",
+    "turn_start",
+    "message_start",
+    "message_update",
+    "message_update",
+    "message_update",
+    "message_end",
+    "tool_execution_start",
+    "tool_execution_end",
+    "message_start",
+    "message_end",
+    "turn_end",
+    "turn_start",
+    "message_start",
+    "message_update",
+    "message_update",
+    "message_update",
+    "message_update",
+    "message_end",
+    "turn_end",
+    "agent_end",
+    "agent_settled"
+  ],
+  "sessionRecordTypes": [
+    "session",
+    "model_change",
+    "thinking_level_change",
+    "message",
+    "message",
+    "message",
+    "message",
+    "message",
+    "message",
+    "message",
+    "message",
+    "message",
+    "message",
+    "message"
+  ]
+}

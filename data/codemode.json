@@ -1,0 +1,20 @@
+{
+  "type": "function",
+  "function": {
+    "name": "codemode",
+    "description": "Run an async JavaScript function body. Compute the requested result inside JavaScript. Only return or text(value) the final answer. Returning raw tool responses sends all their data to the model. 60 seconds, 256 MiB JS old space, 1 MiB per encoded request or output. No imports, host files, shell or network. ALL_TOOLS lists allowed MCP tools with name, description and inputSchema. Use return ALL_TOOLS to discover them or await searchTools(query) and describeTool(name). Call await tools[name]({...}) for the full MCP result (structuredContent, content, isError). Check isError. Calls run serially and can have real side effects. A thrown error fails the script without undoing earlier calls. Example for counting matches: const r = await tools[name](args); if (r.isError) throw Error(\"lookup failed\"); return r.structuredContent.items.filter(x => x.active).length;",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "JavaScript source with top-level await and return."
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+/usr/bin/python3 -I scripts/verify-dependencies
+root=$(pwd -P)
+# Start outside any ancestor Cargo configuration and use only the reviewed source override.
+cargo_dir=$(mktemp -d)
+trap 'rm -rf -- "$cargo_dir"' EXIT
+cd "$cargo_dir"
+env -i PATH="$PATH" HOME="${HOME:?}" CARGO_HOME="$cargo_dir/home" RUSTC_WRAPPER= \
+    CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$root=/src/pi-rust" \
+    cargo --config "$root/.cargo/config.toml" build --frozen --release \
+    --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
